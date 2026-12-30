@@ -112,6 +112,8 @@ Campaign statuses: `draft`, `running`, `paused`, `completed`, `stopped`, `cancel
 - `GET /api/session/status`, `POST /api/session/open`
 - `GET /api/ui-socket` (WebSocket upgrade; UI tab presence)
 - `POST /api/shutdown`
+- `GET /api/health` → `{ ok, app, version }`
+- `GET /api/update` → update state (+ `campaignBusy`); `POST /api/update/check`; `POST /api/update/download`; `POST /api/update/install` `{ confirmed: true }` (returns 409 if a Campaign is running or paused; otherwise starts apply helper and shuts down ~300 ms later)
 
 ## Browser automation
 
@@ -137,12 +139,13 @@ Campaign statuses: `draft`, `running`, `paused`, `completed`, `stopped`, `cancel
 - UI has a "Thoát" button (`POST /api/shutdown`) to close browser and exit.
 - Closing all UI tabs triggers automatic shutdown: the UI holds a WebSocket presence connection; when the last one closes, the server waits a short grace (so reload/reconnect does not stop it) then performs graceful shutdown and exits.
 - Machine needs Chrome or Edge installed only.
+- Self-update: on startup checks signed `latest.json` (Ed25519, baked `facebookGroupPublisher.updateUrl/updatePublicKey`); UI shows version + "Kiểm tra cập nhật" on topbar and an update banner on all tabs; download uses delta patch (`FGPATCH1` in `data/updates/`) when manifest `patches` matches current version + exe SHA-256, else falls back to full exe; both verified by SHA-256; install is blocked while a Campaign is running/paused; PowerShell helper (`apply-update.ps1` launched by `cmd /c start`), swaps exe with `.old` backup, restarts with same `FB_PORT` and `FB_NO_OPEN=1`, rolls back if new exe exits immediately, logs to `data/updates/apply-update.log`; existing UI tab polls `/api/health` and reloads when the new version responds.
 
 ## Acceptance criteria
 
-- `pnpm test` (or `bun test`) covers: variant assignment, soft-limit warnings, URL normalization, status transitions/stop rules, API CRUD, campaign run with injected mock poster, image upload, Group CSV import/export.
+- `pnpm test` (or `bun test`) covers: variant assignment, soft-limit warnings, URL normalization, status transitions/stop rules, API CRUD, campaign run with injected mock poster, image upload, Group CSV import/export, delta patch round-trip/tamper, signed manifest + patch list, patch download/fallback, install blocked during active Campaign, apply-helper rollback.
 - Browser automation passes a mock Facebook composer flow (open composer, fill text, upload images, click Post, classify live/pending, detect checkpoint).
 - UI verified in a real browser: 4 areas work end-to-end with mock/dry-run mode or injected driver.
 - Spike confirms Bun compiled exe runs Puppeteer-core + system Chrome/Edge and serves embedded UI.
-- `bun run build` produces the single Windows x64 executable; smoke-test it starts server and serves UI.
+- `bun run build` produces the single Windows x64 executable; smoke-test it starts server and serves UI; real smoke verifies delta patch update on a copied exe via a local signed feed (PID replaced, data preserved) and rollback when the new exe exits.
 - Real Facebook posting requires the user's logged-in account; documented manual smoke steps included (cannot be executed by assistant without credentials).

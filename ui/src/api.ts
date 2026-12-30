@@ -10,6 +10,7 @@ import type {
   ImageAssetDto,
   PreviewResponseDto,
   SessionStatusDto,
+  UpdateStateDto,
   UploadedFileDto,
 } from "../../shared/types";
 
@@ -198,6 +199,22 @@ export const api = {
 
   openLogin(): Promise<SessionStatusDto> {
     return request<SessionStatusDto>("/api/session/open", { method: "POST" });
+  },
+
+  updateState(): Promise<UpdateStateDto> {
+    return request<UpdateStateDto>("/api/update");
+  },
+
+  checkUpdate(): Promise<UpdateStateDto> {
+    return request<UpdateStateDto>("/api/update/check", { method: "POST" });
+  },
+
+  downloadUpdate(): Promise<UpdateStateDto> {
+    return request<UpdateStateDto>("/api/update/download", { method: "POST" });
+  },
+
+  installUpdate(): Promise<UpdateStateDto> {
+    return request<UpdateStateDto>("/api/update/install", jsonRequest("POST", { confirmed: true }));
   },
 
   shutdown(): Promise<{ ok: boolean }> {

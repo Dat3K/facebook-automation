@@ -1,12 +1,18 @@
 {
   "name": "facebook-group-publisher",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
+  "facebookGroupPublisher": {
+    "updateUrl": "https://raw.githubusercontent.com/Dat3K/facebook-automation/main/latest.json",
+    "updatePublicKey": "MCowBQYDK2VwAyEAFVJ21iM/6ZUw3mnudrxU+76BRbLkf54LDVTCgjCly5E="
+  },
   "scripts": {
     "dev": "bun run src/server.ts",
     "build:ui": "vite build",
     "build:exe": "bun build src/server.ts --compile --target=bun-windows-x64 --asset ./web-dist --windows-hide-console --outfile dist/facebook-group-publisher.exe",
     "build": "bun run build:ui && bun run build:exe",
+    "make-manifest": "bun run scripts/make-manifest.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },

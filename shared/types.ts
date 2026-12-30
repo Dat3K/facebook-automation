@@ -178,3 +178,40 @@ export interface ImageAssetDto {
 export interface ApiErrorBody {
   error: string;
 }
+
+export type UpdateStatus =
+  | "disabled"
+  | "idle"
+  | "checking"
+  | "up_to_date"
+  | "available"
+  | "downloading"
+  | "ready"
+  | "installing"
+  | "error";
+
+export interface UpdateProgress {
+  receivedBytes: number;
+  totalBytes: number;
+}
+
+export interface UpdateState {
+  status: UpdateStatus;
+  currentVersion: string;
+  configured: boolean;
+  canInstall: boolean;
+  installDisabledReason: string | null;
+  latestVersion: string | null;
+  notes: string | null;
+  publishedAt: string | null;
+  progress: UpdateProgress | null;
+  downloadedBytes: number | null;
+  downloadMode: "full" | "patch" | null;
+  signatureVerified: boolean;
+  error: string | null;
+  checkedAt: number | null;
+}
+
+export interface UpdateStateDto extends UpdateState {
+  campaignBusy: boolean;
+}

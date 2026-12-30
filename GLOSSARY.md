@@ -27,3 +27,13 @@ _Avoid_: batch, chiến dịch
 **Group Post**:
 The publication of one **Variant** into one **Group** within a **Campaign**. It may be live, pending admin approval, failed, or skipped.
 _Avoid_: post, bài đăng
+
+## Cập nhật ứng dụng
+
+**Bản cập nhật**:
+A newly published version of the tool (x.y.z) that the user installs from inside the running app; distinct from a content **Variant**.
+_Avoid_: version (cho Variant), phiên bản nội dung
+
+**Bản vá**:
+The difference from the running **Bản cập nhật** to a newer one, applied locally instead of downloading the whole tool again.
+_Avoid_: bản sửa lỗi, patch nội dung

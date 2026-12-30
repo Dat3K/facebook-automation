@@ -1,10 +1,11 @@
 import path from "node:path";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import type { Server } from "bun";
+import { APP_NAME, APP_VERSION, UPDATE_MANIFEST_URL, UPDATE_PUBLIC_KEY } from "./appConfig.ts";
 import { CampaignEngine } from "./engine.ts";
-import { ConflictError, NotFoundError, ValidationError } from "./errors.ts";
-import { ensureDataDirs, resolveDataDir, resolveUiDir } from "./paths.ts";
+import { AppError, ConflictError, NotFoundError, ValidationError } from "./errors.ts";
+import { ensureDataDirs, isBunRuntime, resolveDataDir, resolveUiDir } from "./paths.ts";
 import type { DataDirs } from "./paths.ts";
 import { MockPoster } from "./poster/mockPoster.ts";
 import { FacebookPoster } from "./poster/facebookPoster.ts";
@@ -16,6 +17,7 @@ import { formatGroupsCsv, parseGroupsCsv } from "./core/groupCsv.ts";
 import { displayGroupName, normalizeGroupUrl } from "./core/urls.ts";
 import { Store } from "./store.ts";
 import type { ClusterPatch, DraftInput, GroupPatch, RunTarget } from "./store.ts";
+import { UpdateManager, type UpdateManagerInput } from "./update.ts";
 import type {
   AutomationMode,
   BulkAddGroupsResponse,
@@ -26,6 +28,8 @@ import type {
   ImageAssetDto,
   PreviewAssignmentDto,
   PreviewResponseDto,
+  UpdateState,
+  UpdateStateDto,
   UploadedFileDto,
 } from "../shared/types.ts";
 
@@ -42,6 +46,7 @@ export interface CreateAppOptions {
   uiCloseGraceMs?: number;
   rng?: () => number;
   now?: () => Date;
+  update?: UpdateManagerInput;
 }
 
 export interface AppInstance {
@@ -49,6 +54,7 @@ export interface AppInstance {
   store: Store;
   engine: CampaignEngine;
   poster: GroupPoster;
+  update: UpdateManager;
   dataDir: string;
   dirs: DataDirs;
   close: () => Promise<void>;
@@ -58,6 +64,7 @@ interface AppContext {
   store: Store;
   engine: CampaignEngine;
   poster: GroupPoster;
+  update: UpdateManager;
   dirs: DataDirs;
   uiDir: string;
   startLock: boolean;
@@ -442,9 +449,52 @@ function serveStatic(ctx: AppContext, pathname: string): Response {
   return new Response("Not Found", { status: 404 });
 }
 
+function toUpdateDto(update: UpdateManager, engine: CampaignEngine, state?: UpdateState): UpdateStateDto {
+  return {
+    ...(state ?? update.getState()),
+    campaignBusy: engine.isBusy(),
+  };
+}
+
 async function handleApi(req: Request, url: URL, ctx: AppContext): Promise<Response> {
   const method = req.method.toUpperCase();
   const pathname = url.pathname;
+
+  if (method === "GET" && pathname === "/api/health") {
+    return Response.json({ ok: true, app: APP_NAME, version: APP_VERSION });
+  }
+
+  if (method === "GET" && pathname === "/api/update") {
+    return Response.json(toUpdateDto(ctx.update, ctx.engine));
+  }
+
+  if (method === "POST" && pathname === "/api/update/check") {
+    const state = await ctx.update.check();
+    return Response.json(toUpdateDto(ctx.update, ctx.engine, state));
+  }
+
+  if (method === "POST" && pathname === "/api/update/download") {
+    const state = ctx.update.startDownload();
+    return Response.json(toUpdateDto(ctx.update, ctx.engine, state));
+  }
+
+  if (method === "POST" && pathname === "/api/update/install") {
+    const record = await readJsonBody(req);
+    if (record.confirmed !== true) throw new ValidationError("Cần xác nhận cập nhật.");
+    if (ctx.engine.isBusy()) {
+      throw new ConflictError(
+        "Có campaign đang chạy hoặc tạm dừng. Hãy hoàn tất hoặc hủy campaign trước khi cập nhật.",
+      );
+    }
+    const state = await ctx.update.startInstall();
+    const response = Response.json(toUpdateDto(ctx.update, ctx.engine, state));
+    setTimeout(() => {
+      void ctx.close().finally(() => {
+        if (ctx.exitProcessOnShutdown) process.exit(0);
+      });
+    }, 300);
+    return response;
+  }
 
   if (method === "GET" && pathname === "/api/groups") {
     return Response.json(ctx.store.listGroups());
@@ -799,6 +849,9 @@ async function handleApi(req: Request, url: URL, ctx: AppContext): Promise<Respo
 }
 
 function errorToResponse(error: unknown): Response {
+  if (error instanceof AppError) {
+    return Response.json({ error: error.message }, { status: error.status });
+  }
   if (error instanceof ValidationError) {
     return Response.json({ error: error.message }, { status: 400 });
   }
@@ -835,6 +888,21 @@ export async function createApp(options: CreateAppOptions = {}): Promise<AppInst
     screenshotsDir: dirs.screenshotsDir,
     rng: options.rng,
     now: options.now,
+  });
+
+  const updateInput = options.update ?? {};
+  const update = new UpdateManager({
+    dataDir,
+    currentVersion: updateInput.currentVersion ?? APP_VERSION,
+    manifestUrl: updateInput.manifestUrl !== undefined ? updateInput.manifestUrl : UPDATE_MANIFEST_URL,
+    publicKey: updateInput.publicKey !== undefined ? updateInput.publicKey : UPDATE_PUBLIC_KEY,
+    exePath: updateInput.exePath,
+    canInstall: updateInput.canInstall ?? (process.platform === "win32" && !isBunRuntime()),
+    installDisabledReason: updateInput.installDisabledReason,
+    listenPort: updateInput.listenPort,
+    fetchImpl: updateInput.fetchImpl,
+    now: updateInput.now ?? (options.now ? () => options.now!().getTime() : undefined),
+    spawnApply: updateInput.spawnApply,
   });
 
   const uiDir = options.uiDir ?? resolveUiDir();
@@ -905,10 +973,13 @@ export async function createApp(options: CreateAppOptions = {}): Promise<AppInst
     },
   });
 
+  update.setListenPort(server.port ?? options.port ?? null);
+
   const context: AppContext = {
     store,
     engine,
     poster,
+    update,
     dirs,
     uiDir,
     startLock: false,
@@ -917,7 +988,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<AppInst
     now: options.now,
   };
 
-  return { server, store, engine, poster, dataDir, dirs, close };
+  return { server, store, engine, poster, update, dataDir, dirs, close };
 }
 
 function readEnvMs(name: string, fallback: number): number {
@@ -961,7 +1032,19 @@ if (import.meta.main) {
   const url = `http://127.0.0.1:${app.server.port}/`;
   console.log(`Facebook Group Publisher đang chạy tại ${url}`);
   console.log(`Thư mục dữ liệu: ${app.dataDir}`);
+  if (process.platform === "win32" && !isBunRuntime()) {
+    setTimeout(() => {
+      try {
+        rmSync(`${process.execPath}.old`, { force: true });
+      } catch {
+        // Best-effort cleanup of the previous executable after a successful update.
+      }
+    }, 10_000);
+  }
   if (process.env.FB_NO_OPEN !== "1") openDefaultBrowser(url);
+  if (app.update.getState().configured) {
+    void app.update.check({ silent: true });
+  }
   const stop = () => {
     void app.close().finally(() => process.exit(0));
   };

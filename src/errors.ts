@@ -19,6 +19,16 @@ export class ConflictError extends Error {
   }
 }
 
+export class AppError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "AppError";
+    this.status = status;
+  }
+}
+
 export class PostFailureError extends Error {
   screenshotPath: string | null;
 

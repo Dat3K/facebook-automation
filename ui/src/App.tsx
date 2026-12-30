@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import type { UpdateStateDto } from "../../shared/types";
 import { api } from "./api";
+import { UpdateBanner, UpdateInstallingScreen } from "./components/UpdateBanner";
 import GroupsPage from "./pages/GroupsPage";
 import ComposePage from "./pages/ComposePage";
 import RunPage from "./pages/RunPage";
@@ -46,7 +48,81 @@ export default function App() {
   const [composeDraftId, setComposeDraftId] = useState<number | null>(null);
   const [runCampaignId, setRunCampaignId] = useState<number | null>(null);
   const [shutdownState, setShutdownState] = useState<"idle" | "closing" | "done">("idle");
+  const [update, setUpdate] = useState<UpdateStateDto | null>(null);
+  const [updateBusyAction, setUpdateBusyAction] = useState<"check" | "download" | "install" | null>(null);
+  const [installingVersion, setInstallingVersion] = useState<string | null>(null);
   useUiPresenceSocket(shutdownState !== "done");
+
+  useEffect(() => {
+    if (shutdownState === "done" || installingVersion !== null) return;
+    let stopped = false;
+    const load = async () => {
+      try {
+        const next = await api.updateState();
+        if (!stopped) setUpdate(next);
+      } catch {
+        // Transient polling errors keep the last known state.
+      }
+    };
+    const fast = update?.status === "downloading" || update?.status === "checking";
+    void load();
+    const timer = window.setInterval(() => {
+      void load();
+    }, fast ? 400 : 1500);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [shutdownState, installingVersion, update?.status]);
+
+  async function handleCheckUpdate() {
+    if (updateBusyAction) return;
+    setUpdateBusyAction("check");
+    try {
+      setUpdate(await api.checkUpdate());
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "Không kiểm tra được cập nhật");
+    } finally {
+      setUpdateBusyAction(null);
+    }
+  }
+
+  async function handleDownloadUpdate() {
+    if (updateBusyAction) return;
+    setUpdateBusyAction("download");
+    try {
+      setUpdate(await api.downloadUpdate());
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "Không tải được bản cập nhật");
+    } finally {
+      setUpdateBusyAction(null);
+    }
+  }
+
+  async function handleInstallUpdate() {
+    if (updateBusyAction || !update) return;
+    if (update.campaignBusy) {
+      window.alert("Có campaign đang chạy hoặc tạm dừng. Hãy hoàn tất hoặc hủy campaign trước khi cập nhật.");
+      return;
+    }
+    const targetVersion = update.latestVersion ?? "mới";
+    if (
+      !window.confirm(
+        `Cập nhật lên v${targetVersion} và khởi động lại ứng dụng? Ứng dụng sẽ tạm đóng, thay tệp thực thi và tự khởi động lại. Dữ liệu trong thư mục data/ được giữ nguyên.`,
+      )
+    ) {
+      return;
+    }
+    setUpdateBusyAction("install");
+    try {
+      const next = await api.installUpdate();
+      setUpdate(next);
+      setInstallingVersion(next.latestVersion ?? targetVersion);
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "Không cập nhật được ứng dụng");
+      setUpdateBusyAction(null);
+    }
+  }
 
   async function handleShutdown() {
     if (!window.confirm("Thoát ứng dụng? Campaign đang chạy (nếu có) sẽ bị dừng.")) return;
@@ -60,6 +136,10 @@ export default function App() {
     }
   }
 
+  if (installingVersion !== null) {
+    return <UpdateInstallingScreen targetVersion={installingVersion} />;
+  }
+
   if (shutdownState === "done") {
     return (
       <div className="shutdown-screen">
@@ -70,6 +150,22 @@ export default function App() {
       </div>
     );
   }
+
+  const updateCheckDisabled =
+    !update ||
+    !update.configured ||
+    updateBusyAction !== null ||
+    update.status === "checking" ||
+    update.status === "downloading" ||
+    update.status === "installing" ||
+    update.status === "ready";
+  const updateCheckTitle = !update
+    ? "Đang tải thông tin cập nhật"
+    : !update.configured
+      ? "Chưa cấu hình nguồn cập nhật (facebookGroupPublisher.updateUrl trong package.json)"
+      : update.status === "ready"
+        ? "Bản cập nhật đã được tải sẵn"
+        : "Kiểm tra bản cập nhật mới";
 
   return (
     <div className="app-shell">
@@ -94,18 +190,41 @@ export default function App() {
               </button>
             ))}
           </nav>
-          <button
-            type="button"
-            className="button danger-outline"
-            onClick={() => void handleShutdown()}
-            disabled={shutdownState === "closing"}
-          >
-            {shutdownState === "closing" ? "Đang thoát..." : "Thoát"}
-          </button>
+          <div className="topbar-actions">
+            {update && <span className="version-label">v{update.currentVersion}</span>}
+            <button
+              type="button"
+              className="button small-button"
+              disabled={updateCheckDisabled}
+              title={updateCheckTitle}
+              onClick={() => void handleCheckUpdate()}
+            >
+              {updateBusyAction === "check" || update?.status === "checking"
+                ? "Đang kiểm tra..."
+                : "Kiểm tra cập nhật"}
+            </button>
+            <button
+              type="button"
+              className="button danger-outline"
+              onClick={() => void handleShutdown()}
+              disabled={shutdownState === "closing"}
+            >
+              {shutdownState === "closing" ? "Đang thoát..." : "Thoát"}
+            </button>
+          </div>
         </div>
       </header>
 
       <main className="page">
+        {update && (
+          <UpdateBanner
+            update={update}
+            busy={updateBusyAction !== null}
+            onCheck={() => void handleCheckUpdate()}
+            onDownload={() => void handleDownloadUpdate()}
+            onInstall={() => void handleInstallUpdate()}
+          />
+        )}
         {tab === "groups" && <GroupsPage />}
         {tab === "compose" && (
           <ComposePage

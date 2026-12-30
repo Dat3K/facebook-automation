@@ -247,6 +247,12 @@ code {
   line-height: 1.45;
 }
 
+.alert.info {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+}
+
 .alert.error {
   background: #fef2f2;
   border-color: #fecaca;
@@ -333,6 +339,73 @@ code {
   padding: 5px 10px;
   font-size: 12.5px;
   border-radius: 8px;
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.version-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/* Update */
+
+.update-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.update-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.update-copy {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.update-copy p {
+  margin: 3px 0 0;
+}
+
+.update-notes {
+  white-space: pre-line;
+}
+
+.update-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.update-progress {
+  margin-top: 2px;
+}
+
+.progress {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--primary);
+  transition: width 0.2s ease;
 }
 
 .badge {
@@ -1146,6 +1219,10 @@ textarea.input {
 @media (max-width: 720px) {
   .topbar-inner {
     padding: 10px 14px;
+  }
+
+  .topbar-actions {
+    flex-wrap: wrap;
   }
 
   .tabs {
